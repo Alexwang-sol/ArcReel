@@ -366,28 +366,32 @@ export function AssetSidebar({ className }: AssetSidebarProps) {
           <EmptyAction onClick={() => setLocation("/characters")} text={t("dashboard:no_characters_hint_clickable")} />
         ) : (
           <ul>
-            {characterEntries.map(([name, char]) => (
-              <li key={name}>
-                <button
-                  type="button"
-                  onClick={() => setLocation("/characters")}
-                  className={`flex w-full items-center gap-2 px-3 py-1.5 text-sm transition-colors focus-ring ${
-                    isActive("/characters")
-                      ? "bg-gray-800 text-white"
-                      : "text-gray-300 hover:bg-gray-800/50 hover:text-white"
-                  }`}
-                >
-                  <AssetThumbnail
-                    name={name}
-                    sheetPath={char.character_sheet}
-                    projectName={projectName}
-                    shape="circle"
-                    FallbackIcon={User}
-                  />
-                  <span className="truncate">{name}</span>
-                </button>
-              </li>
-            ))}
+            {characterEntries.map(([name, char]) => {
+              const characterPath = `/characters/${encodeURIComponent(name)}`;
+              const active = isActive(characterPath);
+              return (
+                <li key={name}>
+                  <button
+                    type="button"
+                    onClick={() => setLocation(characterPath)}
+                    className={`flex w-full items-center gap-2 px-3 py-1.5 text-sm transition-colors focus-ring ${
+                      active
+                        ? "bg-gray-800 text-white"
+                        : "text-gray-300 hover:bg-gray-800/50 hover:text-white"
+                    }`}
+                  >
+                    <AssetThumbnail
+                      name={name}
+                      sheetPath={char.character_sheet}
+                      projectName={projectName}
+                      shape="circle"
+                      FallbackIcon={User}
+                    />
+                    <span className="truncate">{name}</span>
+                  </button>
+                </li>
+              );
+            })}
           </ul>
         )}
       </CollapsibleSection>

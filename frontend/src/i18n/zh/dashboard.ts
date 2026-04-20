@@ -469,6 +469,7 @@ export default {
   'cost_estimate_failed': '费用估算失败: ',
   'episodes_title': '剧集',
   'no_episodes_ai_hint': '暂无剧集。使用 AI 助手生成剧本。',
+  'open_ai_assistant': '打开 AI 助手',
   'segments_and_status': '{{count}} 片段 · {{status}}',
 
   // ProjectSettingsPage

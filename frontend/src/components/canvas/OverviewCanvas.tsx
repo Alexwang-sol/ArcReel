@@ -1,7 +1,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { RefreshCw } from "lucide-react";
+import { RefreshCw, Bot } from "lucide-react";
 import type { ProjectData } from "@/types";
 import { API, ConflictError } from "@/api";
 import { useProjectsStore } from "@/stores/projects-store";
@@ -27,6 +27,7 @@ export function OverviewCanvas({ projectName, projectData }: OverviewCanvasProps
   const costLoading = useCostStore((s) => s.loading);
   const costError = useCostStore((s) => s.error);
   const debouncedFetch = useCostStore((s) => s.debouncedFetch);
+  const setAssistantPanelOpen = useAppStore((s) => s.setAssistantPanelOpen);
 
   useEffect(() => {
     if (!projectName) return;
@@ -286,9 +287,19 @@ export function OverviewCanvas({ projectName, projectData }: OverviewCanvasProps
             <div className="space-y-2">
               <h3 className="text-sm font-semibold text-gray-300">{t("episodes_title")}</h3>
               {(projectData.episodes?.length ?? 0) === 0 ? (
-                <p className="text-sm text-gray-500">
-                  {t("no_episodes_ai_hint")}
-                </p>
+                <div className="rounded-xl border border-gray-800 bg-gray-900 p-6 text-center space-y-3">
+                  <p className="text-sm text-gray-500">
+                    {t("no_episodes_ai_hint")}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setAssistantPanelOpen(true)}
+                    className={`inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white shadow-lg shadow-indigo-900/40 transition-all hover:bg-indigo-500 hover:shadow-indigo-700/50 ${focusRing}`}
+                  >
+                    <Bot className="h-4 w-4" />
+                    <span>{t("open_ai_assistant")}</span>
+                  </button>
+                </div>
               ) : (
                 (projectData.episodes ?? []).map((ep) => {
                   const epCost = getEpisodeCost(ep.episode);

@@ -96,17 +96,45 @@ class BailianImageBackend:
             "parameters": parameters,
         }
 
+        # 日志记录请求参数（隐藏 base64 数据）
+        log_payload = {
+            "model": self._model,
+            "input": {
+                "messages": [
+                    {
+                        "role": "user",
+                        "content": [
+                            {"image": "[base64 data]"} if "image" in item else item
+                            for item in content
+                        ],
+                    }
+                ]
+            },
+            "parameters": parameters,
+        }
+        logger.info("百炼图片任务请求参数: %s", log_payload)
+
         headers = build_headers(self._api_key, async_mode=True)
 
         async with aiohttp.ClientSession() as session:
             async with session.post(
                 IMAGE_CREATE_URL, json=payload, headers=headers, timeout=aiohttp.ClientTimeout(total=30)
             ) as response:
-                if response.status != 200:
-                    error_text = await response.text()
-                    logger.error("百炼图片任务创建失败: HTTP %d - %s", response.status, error_text)
-                response.raise_for_status()
                 resp_json = await response.json()
+
+                if response.status != 200:
+                    # 提取阿里云返回的错误信息
+                    error_code = resp_json.get("code", "Unknown")
+                    error_message = resp_json.get("message", "未知错误")
+
+                    # 日志记录详细信息
+                    logger.error("百炼图片任务创建失败: HTTP %d - %s: %s", response.status, error_code, error_message)
+
+                    # 针对内容审核失败提供友好提示
+                    if error_code == "DataInspectionFailed":
+                        raise RuntimeError(f"内容审核失败：提示词可能包含不适当的内容，请修改后重试。详情：{error_message}")
+                    else:
+                        raise RuntimeError(f"百炼 API 错误 ({error_code}): {error_message}")
 
                 if "code" in resp_json:
                     raise RuntimeError(f"百炼图片任务创建失败: {resp_json['code']} - {resp_json.get('message')}")

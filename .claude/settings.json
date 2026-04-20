@@ -75,7 +75,19 @@
       "Read(//d/worksapce/ViMax/tools/**)",
       "Bash(sqlite3 projects/.arcreel.db \"SELECT task_id, status, task_type, project_name, resource_id, created_at, started_at, completed_at, error FROM tasks WHERE task_id = '17d52cac7d9a43ef862df8eaf4195e29';\")",
       "Bash(sqlite3 projects/.arcreel.db \"SELECT task_id, status, task_type, project_name, resource_id, media_type, queued_at, started_at, finished_at, error_message FROM tasks WHERE task_id = '17d52cac7d9a43ef862df8eaf4195e29';\")",
-      "Bash(sqlite3 projects/.arcreel.db \"SELECT name, owner_id, datetime\\(lease_until, 'unixepoch'\\) as lease_until_time, updated_at FROM worker_lease;\")"
+      "Bash(sqlite3 projects/.arcreel.db \"SELECT name, owner_id, datetime\\(lease_until, 'unixepoch'\\) as lease_until_time, updated_at FROM worker_lease;\")",
+      "Bash(find /d/worksapce/ArcReel/server -name \"*.py\" -type f -exec basename {} \\\\;)",
+      "Bash(find . -type d -name \"__pycache__\" -exec rm -rf {} +)",
+      "Bash(find . -name \"*.pyc\" -delete)",
+      "Bash(uv run:*)",
+      "Bash(tasklist)",
+      "Bash(taskkill /F /PID 39384 /PID 50872 /PID 49712 /PID 42020)",
+      "Bash(taskkill //F //PID 39384)",
+      "Bash(taskkill //F //PID 50872)",
+      "Bash(taskkill //F //PID 49712)",
+      "Bash(taskkill //F //PID 42020)",
+      "Bash(git push:*)",
+      "Bash(pnpm exec:*)"
     ]
   },
   "hooks": {

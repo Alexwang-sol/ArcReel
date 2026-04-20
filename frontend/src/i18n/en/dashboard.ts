@@ -468,6 +468,7 @@ export default {
   'cost_estimate_failed': 'Cost estimation failed: ',
   'episodes_title': 'Episodes',
   'no_episodes_ai_hint': 'No episodes yet. Use the AI assistant to generate scripts.',
+  'open_ai_assistant': 'Open AI Assistant',
   'segments_and_status': '{{count}} segments · {{status}}',
 
   // ProjectSettingsPage
