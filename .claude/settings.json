@@ -87,7 +87,10 @@
       "Bash(taskkill //F //PID 49712)",
       "Bash(taskkill //F //PID 42020)",
       "Bash(git push:*)",
-      "Bash(pnpm exec:*)"
+      "Bash(pnpm exec:*)",
+      "Bash(python test_storyboard_selection_bug.py)",
+      "Bash(python test_full_logic.py)",
+      "Bash(python -m lib.generation_worker --help)"
     ]
   },
   "hooks": {

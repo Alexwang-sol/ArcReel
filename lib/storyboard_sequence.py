@@ -26,6 +26,14 @@ PREVIOUS_STORYBOARD_REFERENCE_DESCRIPTION = (
 
 def get_storyboard_items(script: dict) -> tuple[list[dict], str, str, str, str]:
     content_mode = script.get("content_mode", "narration")
+
+    # 支持中文 content_mode 映射
+    mode_mapping = {
+        "说书模式": "narration",
+        "剧集模式": "drama",
+    }
+    content_mode = mode_mapping.get(content_mode, content_mode)
+
     if content_mode == "narration" and "segments" in script:
         return (
             list(script.get("segments", [])),
