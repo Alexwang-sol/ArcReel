@@ -15,17 +15,25 @@ interface Props {
   onSaveCharacter: (name: string, payload: { description: string; voiceStyle: string; referenceFile?: File | null }) => Promise<void>;
   onGenerateCharacter: (name: string) => void;
   onAddCharacter: (name: string, description: string, voiceStyle: string, referenceFile?: File | null) => Promise<void>;
+  onDeleteCharacter?: (name: string) => Promise<void>;
   onRestoreCharacterVersion?: () => Promise<void> | void;
   onRefreshProject?: () => Promise<void> | void;
   generatingCharacterNames?: Set<string>;
+  characterTaskErrors?: Map<string, string>;
+  selectedCharacterName?: string;
 }
 
-export function CharactersPage({ projectName, characters, onSaveCharacter, onGenerateCharacter, onAddCharacter, onRestoreCharacterVersion, onRefreshProject, generatingCharacterNames }: Props) {
+export function CharactersPage({ projectName, characters, onSaveCharacter, onGenerateCharacter, onAddCharacter, onDeleteCharacter, onRestoreCharacterVersion, onRefreshProject, generatingCharacterNames, characterTaskErrors, selectedCharacterName }: Props) {
   const { t } = useTranslation(["dashboard", "assets"]);
   const [adding, setAdding] = useState(false);
   const [picking, setPicking] = useState(false);
 
   const entries = Object.entries(characters);
+
+  // 使用传入的 selectedCharacterName，如果为空则默认选择第一个
+  const effectiveSelection = selectedCharacterName && characters[selectedCharacterName]
+    ? selectedCharacterName
+    : (entries.length > 0 ? entries[0][0] : null);
 
   const handleImport = async (ids: string[]) => {
     try {
@@ -44,33 +52,42 @@ export function CharactersPage({ projectName, characters, onSaveCharacter, onGen
   };
 
   return (
-    <div className="flex flex-col">
+    <div className="flex flex-col h-full">
       <GalleryToolbar
         title={t("dashboard:characters")}
         count={entries.length}
         onAdd={() => setAdding(true)}
         onPickFromLibrary={() => setPicking(true)}
       />
-      <div className="p-4">
+      <div className="flex-1 overflow-hidden">
         {entries.length === 0 ? (
-          <button
-            type="button"
-            onClick={() => setAdding(true)}
-            className="w-full rounded-lg border border-dashed border-gray-700 py-16 text-center text-sm text-gray-500 transition-colors hover:border-indigo-500/60 hover:bg-gray-900/50 hover:text-gray-300 focus-ring"
-          >
-            {t("dashboard:no_characters_hint_clickable")}
-          </button>
+          <div className="p-4">
+            <button
+              type="button"
+              onClick={() => setAdding(true)}
+              className="w-full rounded-lg border border-dashed border-gray-700 py-16 text-center text-sm text-gray-500 transition-colors hover:border-indigo-500/60 hover:bg-gray-900/50 hover:text-gray-300 focus-ring"
+            >
+              {t("dashboard:no_characters_hint_clickable")}
+            </button>
+          </div>
         ) : (
-          <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
-            {entries.map(([name, char]) => (
-              <CharacterCard key={name} name={name} character={char} projectName={projectName}
-                onSave={onSaveCharacter}
-                onGenerate={onGenerateCharacter}
-                onRestoreVersion={onRestoreCharacterVersion}
-                onReload={onRefreshProject}
-                generating={generatingCharacterNames?.has(name)}
-              />
-            ))}
+          <div className="h-full p-4 overflow-y-auto flex justify-center">
+            <div className="w-full max-w-4xl">
+              {effectiveSelection && characters[effectiveSelection] && (
+                <CharacterCard
+                  name={effectiveSelection}
+                  character={characters[effectiveSelection]}
+                  projectName={projectName}
+                  onSave={onSaveCharacter}
+                  onGenerate={onGenerateCharacter}
+                  onDelete={onDeleteCharacter}
+                  onRestoreVersion={onRestoreCharacterVersion}
+                  onReload={onRefreshProject}
+                  generating={generatingCharacterNames?.has(effectiveSelection)}
+                  errorMessage={characterTaskErrors?.get(effectiveSelection)}
+                />
+              )}
+            </div>
           </div>
         )}
       </div>

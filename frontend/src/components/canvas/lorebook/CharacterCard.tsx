@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ImagePlus, Upload, User } from "lucide-react";
+import { ImagePlus, Upload, User, AlertCircle, Trash2 } from "lucide-react";
 import { API } from "@/api";
 import { AddToLibraryButton } from "@/components/assets/AddToLibraryButton";
 import { VersionTimeMachine } from "@/components/canvas/timeline/VersionTimeMachine";
@@ -25,9 +25,11 @@ interface CharacterCardProps {
   projectName: string;
   onSave: (name: string, payload: CharacterSavePayload) => Promise<void>;
   onGenerate: (name: string) => void;
+  onDelete?: (name: string) => Promise<void>;
   onRestoreVersion?: () => Promise<void> | void;
   onReload?: () => Promise<void> | void;
   generating?: boolean;
+  errorMessage?: string;
 }
 
 export function CharacterCard({
@@ -36,9 +38,11 @@ export function CharacterCard({
   projectName,
   onSave,
   onGenerate,
+  onDelete,
   onRestoreVersion,
   onReload,
   generating = false,
+  errorMessage,
 }: CharacterCardProps) {
   const { t } = useTranslation(["dashboard", "assets"]);
   const sheetFp = useProjectsStore(
@@ -101,18 +105,6 @@ export function CharacterCard({
     };
   }, [referencePreview]);
 
-  const autoResize = useCallback(() => {
-    const el = textareaRef.current;
-    if (el) {
-      el.style.height = "auto";
-      el.style.height = `${el.scrollHeight}px`;
-    }
-  }, []);
-
-  useEffect(() => {
-    autoResize();
-  }, [autoResize, description]);
-
   const isDirty =
     description !== character.description ||
     voiceStyle !== (character.voice_style ?? "") ||
@@ -167,7 +159,7 @@ export function CharacterCard({
 
   return (
     <div
-      className="rounded-xl border border-gray-800 bg-gray-900 p-5"
+      className="rounded-xl border border-gray-800 bg-gray-900"
       data-workspace-editing={isEditing || isDirty ? "true" : undefined}
       onFocusCapture={() => setIsEditing(true)}
       onBlurCapture={(event) => {
@@ -178,176 +170,212 @@ export function CharacterCard({
         setIsEditing(false);
       }}
     >
-      <div className="mb-3 flex items-center justify-between gap-2">
-        <h3 className="min-w-0 flex-1 truncate text-lg font-bold text-white">{name}</h3>
-        <div className="flex shrink-0 items-center gap-0.5">
-          <button
-            type="button"
-            onClick={() => sheetInputRef.current?.click()}
-            disabled={uploadingSheet}
-            title={t("assets:upload_sheet")}
-            aria-label={t("assets:upload_sheet")}
-            className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium text-gray-400 transition-colors hover:bg-gray-800 hover:text-gray-200 disabled:opacity-40"
-          >
-            <Upload className="h-3 w-3" />
-            <span>{t("assets:upload_sheet_short")}</span>
-          </button>
-          <input
-            ref={sheetInputRef}
-            type="file"
-            accept=".png,.jpg,.jpeg,.webp"
-            aria-label={t("assets:upload_sheet")}
-            className="hidden"
-            onChange={(e) => void handleSheetUpload(e)}
-          />
-          <AddToLibraryButton
-            resourceType="character"
-            resourceId={name}
-            projectName={projectName}
-            initialDescription={character.description}
-            initialVoiceStyle={character.voice_style ?? ""}
-            sheetPath={character.character_sheet}
-            showLabel
-          />
-          <VersionTimeMachine
-            projectName={projectName}
-            resourceType="characters"
-            resourceId={name}
-            onRestore={onRestoreVersion}
-          />
-        </div>
-      </div>
-
-      <div className="mb-4 space-y-3">
-        <div>
-          <PreviewableImageFrame
-            src={sheetUrl && !imgError ? sheetUrl : null}
-            alt={`${name} ${t("character_design")}`}
-          >
-            <AspectFrame ratio="3:4">
-              <ImageFlipReveal
-                src={sheetUrl && !imgError ? sheetUrl : null}
-                alt={`${name} ${t("character_design")}`}
-                className="h-full w-full object-cover"
-                onError={() => setImgError(true)}
-                fallback={
-                  <div className="flex h-full w-full flex-col items-center justify-center gap-2 text-gray-500">
-                    <User className="h-10 w-10" />
-                    <span className="text-xs">{t("click_to_generate")}</span>
-                  </div>
-                }
-              />
-            </AspectFrame>
-          </PreviewableImageFrame>
-        </div>
-
-        <div>
-          <div className="mb-1.5 flex items-center justify-between">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-gray-500">
-              {t("reference_image")}
-            </span>
-            {(referenceFile || hasSavedReference) && (
-              <button
-                type="button"
-                onClick={() =>
-                  referenceFile
-                    ? clearPendingReference()
-                    : fileInputRef.current?.click()
-                }
-                className="text-xs text-gray-400 transition-colors hover:text-gray-200"
-              >
-                {referenceFile ? t("cancel_pending") : t("replace")}
-              </button>
-            )}
+      <div className="p-5 flex gap-6">
+        {/* 左列：图片 */}
+        <div className="flex-shrink-0 w-80">
+          {/* 角色设计图（大图） */}
+          <div className="mb-4">
+            <PreviewableImageFrame
+              src={sheetUrl && !imgError ? sheetUrl : null}
+              alt={`${name} ${t("character_design")}`}
+            >
+              <AspectFrame ratio="3:4">
+                <ImageFlipReveal
+                  src={sheetUrl && !imgError ? sheetUrl : null}
+                  alt={`${name} ${t("character_design")}`}
+                  className="h-full w-full object-cover"
+                  onError={() => setImgError(true)}
+                  fallback={
+                    <div className="flex h-full w-full flex-col items-center justify-center gap-2 text-gray-500">
+                      <User className="h-10 w-10" />
+                      <span className="text-xs">{t("click_to_generate")}</span>
+                    </div>
+                  }
+                />
+              </AspectFrame>
+            </PreviewableImageFrame>
           </div>
 
-          {displayedReferenceUrl ? (
-            <PreviewableImageFrame
-              src={displayedReferenceUrl}
-              alt={`${name} ${t("reference_image")}`}
-              buttonClassName="right-2.5 top-2.5"
-            >
-              <div className="relative overflow-hidden rounded-lg border border-gray-700 bg-gray-800">
-                <img
-                  src={displayedReferenceUrl}
-                  alt={`${name} ${t("reference_image")}`}
-                  className="h-28 w-full object-cover"
-                />
-                <div className="absolute inset-x-0 bottom-0 flex items-center justify-between bg-gradient-to-t from-black/70 to-transparent px-3 py-2">
-                  <span className="flex items-center gap-1.5 text-xs text-gray-200">
-                    <ImagePlus className="h-3.5 w-3.5" />
-                    {referenceFile ? t("unsaved_reference") : t("saved_reference")}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => fileInputRef.current?.click()}
-                    className="rounded bg-black/40 px-2 py-1 text-xs text-gray-200 transition-colors hover:bg-black/60"
-                  >
-                    {t("change")}
-                  </button>
+          {/* 参考图 */}
+          <div className="mb-4">
+            <div className="mb-1.5 flex items-center justify-between">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-gray-500">
+                {t("reference_image")}
+              </span>
+              {(referenceFile || hasSavedReference) && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    referenceFile
+                      ? clearPendingReference()
+                      : fileInputRef.current?.click()
+                  }
+                  className="text-xs text-gray-400 transition-colors hover:text-gray-200"
+                >
+                  {referenceFile ? t("cancel_pending") : t("replace")}
+                </button>
+              )}
+            </div>
+
+            {displayedReferenceUrl ? (
+              <PreviewableImageFrame
+                src={displayedReferenceUrl}
+                alt={`${name} ${t("reference_image")}`}
+                buttonClassName="right-2.5 top-2.5"
+              >
+                <div className="relative overflow-hidden rounded-lg border border-gray-700 bg-gray-800">
+                  <img
+                    src={displayedReferenceUrl}
+                    alt={`${name} ${t("reference_image")}`}
+                    className="h-28 w-full object-cover"
+                  />
+                  <div className="absolute inset-x-0 bottom-0 flex items-center justify-between bg-gradient-to-t from-black/70 to-transparent px-3 py-2">
+                    <span className="flex items-center gap-1.5 text-xs text-gray-200">
+                      <ImagePlus className="h-3.5 w-3.5" />
+                      {referenceFile ? t("unsaved_reference") : t("saved_reference")}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      className="rounded bg-black/40 px-2 py-1 text-xs text-gray-200 transition-colors hover:bg-black/60"
+                    >
+                      {t("change")}
+                    </button>
+                  </div>
                 </div>
-              </div>
-            </PreviewableImageFrame>
-          ) : (
+              </PreviewableImageFrame>
+            ) : (
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                className="flex w-full items-center justify-center gap-2 rounded-lg border border-dashed border-gray-700 bg-gray-800/50 px-3 py-4 text-sm text-gray-500 transition-colors hover:border-gray-500 hover:text-gray-300"
+              >
+                <Upload className="h-4 w-4" />
+                {t("upload_reference")}
+              </button>
+            )}
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".png,.jpg,.jpeg,.webp"
+              aria-label={t("upload_character_ref_aria")}
+              onChange={handleReferenceChange}
+              className="hidden"
+            />
+          </div>
+        </div>
+
+        {/* 右列：表单 */}
+        <div className="flex-1 min-w-0">
+          {/* 角色名称 */}
+          <h3 className="mb-4 text-lg font-bold text-white">{name}</h3>
+
+          {/* 工具按钮栏 */}
+          <div className="mb-4 flex items-center justify-between gap-0.5">
             <button
               type="button"
-              onClick={() => fileInputRef.current?.click()}
-              className="flex w-full items-center justify-center gap-2 rounded-lg border border-dashed border-gray-700 bg-gray-800/50 px-3 py-4 text-sm text-gray-500 transition-colors hover:border-gray-500 hover:text-gray-300"
+              onClick={() => onDelete?.(name)}
+              disabled={saving || generating}
+              title={t("common:delete")}
+              aria-label={t("common:delete")}
+              className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium text-red-400 transition-colors hover:bg-red-900/20 hover:text-red-300 disabled:opacity-40"
             >
-              <Upload className="h-4 w-4" />
-              {t("upload_reference")}
+              <Trash2 className="h-3 w-3" />
+              <span>{t("common:delete")}</span>
+            </button>
+            <div className="flex items-center gap-0.5">
+              <button
+                type="button"
+                onClick={() => sheetInputRef.current?.click()}
+                disabled={uploadingSheet}
+                title={t("assets:upload_sheet")}
+                aria-label={t("assets:upload_sheet")}
+                className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium text-gray-400 transition-colors hover:bg-gray-800 hover:text-gray-200 disabled:opacity-40"
+              >
+                <Upload className="h-3 w-3" />
+                <span>{t("assets:upload_sheet_short")}</span>
+              </button>
+              <input
+                ref={sheetInputRef}
+                type="file"
+                accept=".png,.jpg,.jpeg,.webp"
+                aria-label={t("assets:upload_sheet")}
+                className="hidden"
+                onChange={(e) => void handleSheetUpload(e)}
+              />
+              <AddToLibraryButton
+                resourceType="character"
+                resourceId={name}
+                projectName={projectName}
+                initialDescription={character.description}
+                initialVoiceStyle={character.voice_style ?? ""}
+                sheetPath={character.character_sheet}
+                showLabel
+              />
+              <VersionTimeMachine
+                projectName={projectName}
+                resourceType="characters"
+                resourceId={name}
+                onRestore={onRestoreVersion}
+              />
+            </div>
+          </div>
+
+          {/* 描述 */}
+          <label htmlFor={descId} className="text-xs font-medium text-gray-400">{t("description")}</label>
+          <textarea
+            ref={textareaRef}
+            id={descId}
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            rows={12}
+            className="mt-1 w-full h-64 resize-none overflow-y-auto rounded-lg border border-gray-700 bg-gray-800 px-3 py-2 text-sm text-gray-200 placeholder-gray-500 focus:border-indigo-500 focus-ring"
+            placeholder={t("character_desc_placeholder")}
+          />
+
+          {/* 语音风格 */}
+          <label className="mt-3 block text-xs font-medium text-gray-400">{t("voice_style")}</label>
+          <input
+            type="text"
+            value={voiceStyle}
+            onChange={(e) => setVoiceStyle(e.target.value)}
+            className="mt-1 w-full rounded-lg border border-gray-700 bg-gray-800 px-3 py-2 text-sm text-gray-200 placeholder-gray-500 focus:border-indigo-500 focus-ring"
+            placeholder={t("voice_style_example")}
+          />
+
+          {/* 保存按钮 */}
+          {isDirty && (
+            <button
+              type="button"
+              onClick={() => void handleSave()}
+              disabled={saving}
+              className="mt-3 rounded-lg bg-indigo-600 px-4 py-1.5 text-sm font-medium text-white transition-colors hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {saving ? t("common:saving") : t("common:save")}
             </button>
           )}
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept=".png,.jpg,.jpeg,.webp"
-            aria-label={t("upload_character_ref_aria")}
-            onChange={handleReferenceChange}
-            className="hidden"
-          />
+
+          {/* 生成按钮 */}
+          <div className="mt-3">
+            <GenerateButton
+              onClick={() => onGenerate(name)}
+              loading={generating}
+              label={character.character_sheet ? t("regenerate_design") : t("generate_design")}
+              className="w-full justify-center"
+            />
+          </div>
+
+          {/* 错误提示 */}
+          {errorMessage && !generating && (
+            <div className="mt-3 flex items-start gap-2 rounded-lg border border-red-800/50 bg-red-900/20 px-3 py-2">
+              <AlertCircle className="h-4 w-4 flex-shrink-0 text-red-400 mt-0.5" />
+              <div className="flex-1 min-w-0">
+                <p className="text-xs font-medium text-red-300 mb-0.5">{t("generation_failed")}</p>
+                <p className="text-xs text-red-400/90 break-words">{errorMessage}</p>
+              </div>
+            </div>
+          )}
         </div>
-      </div>
-
-      <label htmlFor={descId} className="text-xs font-medium text-gray-400">{t("description")}</label>
-      <textarea
-        ref={textareaRef}
-        id={descId}
-        value={description}
-        onChange={(e) => setDescription(e.target.value)}
-        onInput={autoResize}
-        rows={3}
-        className="mt-1 w-full resize-none overflow-hidden rounded-lg border border-gray-700 bg-gray-800 px-3 py-2 text-sm text-gray-200 placeholder-gray-500 focus:border-indigo-500 focus-ring"
-        placeholder={t("character_desc_placeholder")}
-      />
-
-      <label className="mt-3 block text-xs font-medium text-gray-400">{t("voice_style")}</label>
-      <input
-        type="text"
-        value={voiceStyle}
-        onChange={(e) => setVoiceStyle(e.target.value)}
-        className="mt-1 w-full rounded-lg border border-gray-700 bg-gray-800 px-3 py-2 text-sm text-gray-200 placeholder-gray-500 focus:border-indigo-500 focus-ring"
-        placeholder={t("voice_style_example")}
-      />
-
-      {isDirty && (
-        <button
-          type="button"
-          onClick={() => void handleSave()}
-          disabled={saving}
-          className="mt-3 rounded-lg bg-indigo-600 px-4 py-1.5 text-sm font-medium text-white transition-colors hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          {saving ? t("common:saving") : t("common:save")}
-        </button>
-      )}
-
-      <div className="mt-3">
-        <GenerateButton
-          onClick={() => onGenerate(name)}
-          loading={generating}
-          label={character.character_sheet ? t("regenerate_design") : t("generate_design")}
-          className="w-full justify-center"
-        />
       </div>
     </div>
   );

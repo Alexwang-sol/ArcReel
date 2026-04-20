@@ -97,6 +97,40 @@ export function StudioCanvasRouter() {
     }
     return names;
   }, [tasks, currentProjectName]);
+  const characterTaskErrors = useMemo(() => {
+    const errors = new Map<string, string>();
+    // 获取所有角色相关的已完成任务（成功或失败）
+    const characterTasks = tasks
+      .filter(
+        (t) =>
+          t.task_type === "character" &&
+          t.project_name === currentProjectName &&
+          (t.status === "succeeded" || t.status === "failed") &&
+          t.finished_at
+      )
+      .sort((a, b) => {
+        const aTime = a.finished_at ? new Date(a.finished_at).getTime() : 0;
+        const bTime = b.finished_at ? new Date(b.finished_at).getTime() : 0;
+        return bTime - aTime; // 降序：最新的在前
+      });
+
+    // 对每个角色，只看最新的任务状态
+    const latestTaskByCharacter = new Map<string, typeof characterTasks[0]>();
+    for (const t of characterTasks) {
+      if (!latestTaskByCharacter.has(t.resource_id)) {
+        latestTaskByCharacter.set(t.resource_id, t);
+      }
+    }
+
+    // 只有当最新任务是失败时，才显示错误信息
+    for (const [resourceId, task] of latestTaskByCharacter) {
+      if (task.status === "failed" && task.error_message) {
+        errors.set(resourceId, task.error_message);
+      }
+    }
+
+    return errors;
+  }, [tasks, currentProjectName]);
   const generatingSceneNames = useMemo(() => {
     const names = new Set<string>();
     for (const t of tasks) {
@@ -273,6 +307,18 @@ export function StudioCanvasRouter() {
     }
   }, [currentProjectName, refreshProject]);
 
+  const handleDeleteCharacter = useCallback(async (name: string) => {
+    if (!currentProjectName) return;
+    if (!confirm(tRef.current("confirm_delete_character", { name }))) return;
+    try {
+      await API.deleteCharacter(currentProjectName, name);
+      await refreshProject();
+      useAppStore.getState().pushToast(tRef.current("character_deleted_toast", { name }), "success");
+    } catch (err) {
+      useAppStore.getState().pushToast(tRef.current("delete_failed", { message: (err as Error).message }), "error");
+    }
+  }, [currentProjectName, refreshProject]);
+
   // ---- Scene CRUD callbacks ----
   const handleUpdateScene = useCallback(async (name: string, updates: Partial<Scene>) => {
     if (!currentProjectName) return;
@@ -394,17 +440,22 @@ export function StudioCanvasRouter() {
         <Redirect to="/scenes" />
       </Route>
 
-      <Route path="/characters">
-        <CharactersPage
-          projectName={currentProjectName}
-          characters={currentProjectData?.characters ?? {}}
-          onSaveCharacter={handleSaveCharacter}
-          onGenerateCharacter={handleGenerateCharacterVoid}
-          onAddCharacter={handleAddCharacterSubmit}
-          onRestoreCharacterVersion={handleRestoreAsset}
-          onRefreshProject={refreshProject}
-          generatingCharacterNames={generatingCharacterNames}
-        />
+      <Route path="/characters/:characterName?">
+        {(params) => (
+          <CharactersPage
+            projectName={currentProjectName}
+            characters={currentProjectData?.characters ?? {}}
+            onSaveCharacter={handleSaveCharacter}
+            onGenerateCharacter={handleGenerateCharacterVoid}
+            onAddCharacter={handleAddCharacterSubmit}
+            onDeleteCharacter={handleDeleteCharacter}
+            onRestoreCharacterVersion={handleRestoreAsset}
+            onRefreshProject={refreshProject}
+            generatingCharacterNames={generatingCharacterNames}
+            characterTaskErrors={characterTaskErrors}
+            selectedCharacterName={params.characterName ? decodeURIComponent(params.characterName) : undefined}
+          />
+        )}
       </Route>
 
       <Route path="/scenes">
