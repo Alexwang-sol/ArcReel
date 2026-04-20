@@ -1,0 +1,118 @@
+image: registry-yctest.huya.info/baseimg/golang-ci:2025-02-21-035421
+stages:
+  - build
+  - deploy
+
+.docker-image:
+  tags:
+    - docker-image-builder
+  before_script:
+    - docker version
+    - timetag=$(date "+%Y-%m-%d-%H%M%S")
+    - harborhost=harbor.huya.info
+    - harbortesthost=harbor-yctest.huya.info
+    - docker login ${harborhost} -u${HARBOR_USER} -p "${HARBOR_PASSWORD}"
+    - docker login ${harbortesthost} -u${HARBOR_USER} -p "${HARBOR_PASSWORD}"
+  variables:
+    DOCKER_TLS_CERTDIR: ""
+    FF_TIMESTAMPS: "true"
+    TIMEZONE: "Asia/Shanghai"
+
+# build:
+#   extends: .docker-image
+#   stage: build
+#   only:
+#     - master
+#   script:
+#     - IMAGE_NAME=${harbortesthost}/harbor_clawmanager/clawreef-server:${timetag}
+#     # - PRO_IMAGE_NAME=${harborhost}/harbor_clawmanager/clawreef-server:${timetag}
+#     - LATEST_IMAGE_NAME=${harbortesthost}/harbor_clawmanager/clawreef-server:latest
+#     # - PRO_LATEST_IMAGE_NAME=${harborhost}/harbor_clawmanager/clawreef-server:latest
+#     - echo "IMAGE_NAME=${IMAGE_NAME}" > build.env
+#     - echo "Building multi-stage Docker image (frontend + backend + nginx)..."
+#     - docker build -t ${IMAGE_NAME} .
+#     - docker push ${IMAGE_NAME}
+#   artifacts:
+#     paths:
+#       - build.env
+
+build:
+  extends: .docker-image
+  stage: build
+  only:
+    - master
+  script:
+    - IMAGE_NAME=${harbortesthost}/harbor_clawmanager/clawreef-server_prod:${timetag}
+    # - PRO_IMAGE_NAME=${harborhost}/harbor_clawmanager/clawreef-server:${timetag}
+    - echo "IMAGE_NAME=${IMAGE_NAME}" > build.env
+    - echo "Building multi-stage Docker image (frontend + backend + nginx)..."
+    - docker build -t ${IMAGE_NAME} .
+    # - docker tag ${IMAGE_NAME} ${PRO_IMAGE_NAME}
+    # - docker push ${PRO_IMAGE_NAME}
+    - docker push ${IMAGE_NAME}
+  artifacts:
+    paths:
+      - build.env
+
+# deploy-test:
+#   stage: deploy
+#   image: registry-haiyan2.local.huya.com/builder-image/ci-athena-deploy:1.1.5
+#   only:
+#     - test
+#   needs:
+#     - job: build-test
+#       artifacts: true
+#   services:
+#     - name: registry-haiyan2.local.huya.com/baseimg/gitlabservice:latest
+#       alias: gitlabservice
+#   script:
+#     - source build.env
+#     - ATHENA_URL="https://athena-local.huya.com/#/dockerServer/appManager/appSpace?id=29351&group=62127"
+#     - echo "ATHENA_URL=${ATHENA_URL}" && echo "IMAGE_NAME=${IMAGE_NAME}"
+#     - curl -X POST http://gitlabservice:18001/ -d $"${GITLAB_USER_LOGIN} 部署镜像到雅典娜(${ATHENA_URL}), 本次更新内容为：${CI_COMMIT_MESSAGE} "
+#     - athena-deploy --appId=29351 --groupId=82911 --imageName="${IMAGE_NAME}" --operator=${GITLAB_USER_LOGIN}
+
+deploy:
+  stage: deploy
+  image: registry-haiyan2.local.huya.com/builder-image/ci-athena-deploy:1.1.5
+  needs:
+    - job: build
+      artifacts: true
+  services:
+    - name: registry-haiyan2.local.huya.com/baseimg/gitlabservice:latest
+      alias: gitlabservice
+  script:
+    - source build.env
+    - ATHENA_URL="https://athena-local.huya.com/#/dockerServer/appManager/appSpace?id=30689&group=84773"
+    - echo "ATHENA_URL=${ATHENA_URL}" && echo "IMAGE_NAME=${IMAGE_NAME}"
+    - curl -X POST http://gitlabservice:18001/ -d $"${GITLAB_USER_LOGIN} 部署镜像到雅典娜(${ATHENA_URL}), 本次更新内容为：${CI_COMMIT_MESSAGE} "
+    - athena-deploy --appId=30689 --groupId=85235 --imageName="${IMAGE_NAME}" --operator=${GITLAB_USER_LOGIN}
+
+
+build-openclaw-0307:
+  extends: .docker-image
+  stage: build
+  only:
+    refs:
+      - master
+    changes:
+      - docker/openclaw/26-03-07/Dockerfile
+  script:
+    - IMAGE_NAME=${harbortesthost}/harbor_openclaw/26-03-07:${timetag}
+    - cd docker/openclaw/26-03-07/
+    - docker build -f Dockerfile -t ${IMAGE_NAME} .
+    - docker push ${IMAGE_NAME}
+
+build-base:
+  extends: .docker-image
+  stage: build
+  only:
+    refs:
+      - master
+    changes:
+      - docker/openclaw/base/node22/Dockerfile
+  script:
+    - IMAGE_NAME=${harbortesthost}/harbor_openclaw/base-node22:${timetag}
+    - cd docker/openclaw/base/node22
+    - docker build -f Dockerfile -t ${IMAGE_NAME} .
+    - docker push ${IMAGE_NAME}
