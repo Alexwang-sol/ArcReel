@@ -1,6 +1,13 @@
 """视频生成服务层公共 API。"""
 
-from lib.providers import PROVIDER_ARK, PROVIDER_GEMINI, PROVIDER_GROK, PROVIDER_NEWAPI, PROVIDER_OPENAI
+from lib.providers import (
+    PROVIDER_ARK,
+    PROVIDER_BAILIAN,
+    PROVIDER_GEMINI,
+    PROVIDER_GROK,
+    PROVIDER_NEWAPI,
+    PROVIDER_OPENAI,
+)
 from lib.video_backends.base import (
     VideoBackend,
     VideoCapability,
@@ -11,6 +18,7 @@ from lib.video_backends.registry import create_backend, get_registered_backends,
 
 __all__ = [
     "PROVIDER_ARK",
+    "PROVIDER_BAILIAN",
     "PROVIDER_GEMINI",
     "PROVIDER_GROK",
     "PROVIDER_NEWAPI",
@@ -49,3 +57,8 @@ register_backend(PROVIDER_OPENAI, OpenAIVideoBackend)
 from lib.video_backends.newapi import NewAPIVideoBackend
 
 register_backend(PROVIDER_NEWAPI, NewAPIVideoBackend)
+
+# 百炼视频后端
+from lib.video_backends.bailian import BailianVideoBackend
+
+register_backend(PROVIDER_BAILIAN, BailianVideoBackend)

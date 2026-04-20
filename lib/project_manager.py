@@ -4,10 +4,10 @@
 管理视频项目的目录结构、分镜剧本读写、状态追踪。
 """
 
-import fcntl
 import json
 import logging
 import os
+import platform
 import re
 import secrets
 import unicodedata
@@ -16,6 +16,13 @@ from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 from typing import Any
+
+# 跨平台文件锁兼容
+_IS_WINDOWS = platform.system() == "Windows"
+if _IS_WINDOWS:
+    import msvcrt
+else:
+    import fcntl
 
 from pydantic import BaseModel, Field
 
@@ -1078,12 +1085,18 @@ class ProjectManager:
         project_file = self._get_project_file_path(project_name)
         lock_path = project_file.parent / f".{project_file.name}.lock"
         lock_path.touch(exist_ok=True)
-        fd = open(lock_path)
+        fd = open(lock_path, "w")
         try:
-            fcntl.flock(fd, fcntl.LOCK_EX)
+            if _IS_WINDOWS:
+                msvcrt.locking(fd.fileno(), msvcrt.LK_LOCK, 1)
+            else:
+                fcntl.flock(fd, fcntl.LOCK_EX)
             yield
         finally:
-            fcntl.flock(fd, fcntl.LOCK_UN)
+            if _IS_WINDOWS:
+                msvcrt.locking(fd.fileno(), msvcrt.LK_UNLCK, 1)
+            else:
+                fcntl.flock(fd, fcntl.LOCK_UN)
             fd.close()
 
     @contextmanager
@@ -1106,12 +1119,18 @@ class ProjectManager:
         lock_path = real.parent / f".{real.name}.lock"
         lock_path.parent.mkdir(parents=True, exist_ok=True)
         lock_path.touch(exist_ok=True)
-        fd = open(lock_path)
+        fd = open(lock_path, "w")
         try:
-            fcntl.flock(fd, fcntl.LOCK_EX)
+            if _IS_WINDOWS:
+                msvcrt.locking(fd.fileno(), msvcrt.LK_LOCK, 1)
+            else:
+                fcntl.flock(fd, fcntl.LOCK_EX)
             yield
         finally:
-            fcntl.flock(fd, fcntl.LOCK_UN)
+            if _IS_WINDOWS:
+                msvcrt.locking(fd.fileno(), msvcrt.LK_UNLCK, 1)
+            else:
+                fcntl.flock(fd, fcntl.LOCK_UN)
             fd.close()
 
     def save_project(self, project_name: str, project: dict) -> Path:

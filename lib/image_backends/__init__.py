@@ -38,3 +38,8 @@ from lib.image_backends.openai import OpenAIImageBackend
 from lib.providers import PROVIDER_OPENAI
 
 register_backend(PROVIDER_OPENAI, OpenAIImageBackend)
+
+from lib.image_backends.bailian import BailianImageBackend
+from lib.providers import PROVIDER_BAILIAN
+
+register_backend(PROVIDER_BAILIAN, BailianImageBackend)

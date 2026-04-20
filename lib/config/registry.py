@@ -321,4 +321,33 @@ PROVIDER_REGISTRY: dict[str, ProviderMeta] = {
             ),
         },
     ),
+    "bailian": ProviderMeta(
+        display_name="阿里云百炼",
+        description="阿里云百炼平台，支持万象（Wanxiang）图片和视频生成模型。",
+        required_keys=["api_key"],
+        optional_keys=["image_max_workers", "video_max_workers"],
+        secret_keys=["api_key"],
+        models={
+            # --- image ---
+            "wan2.7-image": ModelInfo(
+                display_name="万象 2.7 Image",
+                media_type="image",
+                capabilities=["text_to_image", "image_to_image"],
+            ),
+            "wan2.7-image-pro": ModelInfo(
+                display_name="万象 2.7 Image Pro",
+                media_type="image",
+                capabilities=["text_to_image", "image_to_image"],
+                default=True,
+            ),
+            # --- video ---
+            "wan2.7-i2v": ModelInfo(
+                display_name="万象 2.7 I2V",
+                media_type="video",
+                capabilities=["text_to_video", "image_to_video"],
+                default=True,
+                supported_durations=list(range(2, 16)),
+            ),
+        },
+    ),
 }
