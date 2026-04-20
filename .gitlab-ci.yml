@@ -42,7 +42,7 @@ build:
   only:
     - master
   script:
-    - IMAGE_NAME=${harbortesthost}/harbor_clawmanager/clawreef-server_prod:${timetag}
+    - IMAGE_NAME=${harbortesthost}/harbor_arcreel/arcreel-server:${timetag}
     # - PRO_IMAGE_NAME=${harborhost}/harbor_clawmanager/clawreef-server:${timetag}
     - echo "IMAGE_NAME=${IMAGE_NAME}" > build.env
     - echo "Building multi-stage Docker image (frontend + backend + nginx)..."
@@ -83,36 +83,7 @@ deploy:
       alias: gitlabservice
   script:
     - source build.env
-    - ATHENA_URL="https://athena-local.huya.com/#/dockerServer/appManager/appSpace?id=30689&group=84773"
+    - ATHENA_URL="https://athena-local.huya.com/#/dockerServer/appManager/appSpace?id=30845&group=30845"
     - echo "ATHENA_URL=${ATHENA_URL}" && echo "IMAGE_NAME=${IMAGE_NAME}"
     - curl -X POST http://gitlabservice:18001/ -d $"${GITLAB_USER_LOGIN} 部署镜像到雅典娜(${ATHENA_URL}), 本次更新内容为：${CI_COMMIT_MESSAGE} "
-    - athena-deploy --appId=30689 --groupId=85235 --imageName="${IMAGE_NAME}" --operator=${GITLAB_USER_LOGIN}
-
-
-build-openclaw-0307:
-  extends: .docker-image
-  stage: build
-  only:
-    refs:
-      - master
-    changes:
-      - docker/openclaw/26-03-07/Dockerfile
-  script:
-    - IMAGE_NAME=${harbortesthost}/harbor_openclaw/26-03-07:${timetag}
-    - cd docker/openclaw/26-03-07/
-    - docker build -f Dockerfile -t ${IMAGE_NAME} .
-    - docker push ${IMAGE_NAME}
-
-build-base:
-  extends: .docker-image
-  stage: build
-  only:
-    refs:
-      - master
-    changes:
-      - docker/openclaw/base/node22/Dockerfile
-  script:
-    - IMAGE_NAME=${harbortesthost}/harbor_openclaw/base-node22:${timetag}
-    - cd docker/openclaw/base/node22
-    - docker build -f Dockerfile -t ${IMAGE_NAME} .
-    - docker push ${IMAGE_NAME}
+    - athena-deploy --appId=30845 --groupId=30845 --imageName="${IMAGE_NAME}" --operator=${GITLAB_USER_LOGIN}
