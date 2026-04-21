@@ -83,7 +83,7 @@ deploy:
       alias: gitlabservice
   script:
     - source build.env
-    - ATHENA_URL="https://athena-local.huya.com/#/dockerServer/appManager/appSpace?id=30845&group=30845"
+    - ATHENA_URL="https://athena-local.huya.com/#/dockerServer/appManager/appSpace?id=30845&group=85401"
     - echo "ATHENA_URL=${ATHENA_URL}" && echo "IMAGE_NAME=${IMAGE_NAME}"
     - curl -X POST http://gitlabservice:18001/ -d $"${GITLAB_USER_LOGIN} 部署镜像到雅典娜(${ATHENA_URL}), 本次更新内容为：${CI_COMMIT_MESSAGE} "
-    - athena-deploy --appId=30845 --groupId=30845 --imageName="${IMAGE_NAME}" --operator=${GITLAB_USER_LOGIN}
+    - athena-deploy --appId=30845 --groupId=85401 --imageName="${IMAGE_NAME}" --operator=${GITLAB_USER_LOGIN}

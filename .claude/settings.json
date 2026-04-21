@@ -90,7 +90,8 @@
       "Bash(pnpm exec:*)",
       "Bash(python test_storyboard_selection_bug.py)",
       "Bash(python test_full_logic.py)",
-      "Bash(python -m lib.generation_worker --help)"
+      "Bash(python -m lib.generation_worker --help)",
+      "Bash(find server:*)"
     ]
   },
   "hooks": {
