@@ -1,19 +1,45 @@
+# Git & IDE
 .git
+.claude
+.vscode
+.idea
+
+# Python
 .venv
 __pycache__
 *.pyc
-node_modules
-frontend/node_modules
-.env
-.env.local
-CLAUDE.local.md
-*.db
-projects/
-vertex_keys/
-docs/
-tests/
+*.pyo
+*.egg-info
 .pytest_cache
 .coverage
 htmlcov
-*.egg-info
-.claude/worktrees
+
+# Node.js
+node_modules
+frontend/node_modules
+frontend/dist
+frontend/.vite
+
+# 环境与配置
+.env
+.env.local
+.env.*.local
+CLAUDE.local.md
+
+# 数据与运行时
+*.db
+*.db-*
+projects/
+vertex_keys/
+
+# 文档与测试
+docs/
+tests/
+*.md
+!README.md
+
+# 临时文件
+*.log
+*.tmp
+.DS_Store
+Thumbs.db

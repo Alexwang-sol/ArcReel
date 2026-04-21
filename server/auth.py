@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Annotated
 
 import jwt
-from fastapi import Depends, HTTPException, Query
+from fastapi import Depends, HTTPException, Query, Header
 from fastapi.security import OAuth2PasswordBearer
 from pwdlib import PasswordHash
 from pydantic import BaseModel, ConfigDict
@@ -50,6 +50,17 @@ oauth2_scheme_optional = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/token", aut
 # 密码哈希
 _password_hash = PasswordHash.recommended()
 _cached_password_hash: str | None = None
+
+# OA 认证配置
+OA_AUTH_ENABLED = os.environ.get("OA_AUTH_ENABLED", "false").lower() == "true"
+OA_SIGN_SALT = os.environ.get("OA_SIGN_SALT", "")
+OA_TIMESTAMP_TOLERANCE = int(os.environ.get("OA_TIMESTAMP_TOLERANCE", "180"))
+
+# OA 请求ID去重缓存（防重放攻击）
+# 使用 OrderedDict 实现简单的 LRU 缓存
+_oa_nonce_cache: OrderedDict[str, float] = OrderedDict()
+_OA_NONCE_CACHE_MAX = 10000
+_OA_NONCE_CACHE_TTL = 600  # 10 分钟
 
 
 def generate_password(length: int = 16) -> str:
@@ -371,26 +382,218 @@ async def _verify_and_get_payload_async(token: str) -> dict:
 
 
 def _payload_to_user(payload: dict) -> CurrentUserInfo:
-    """Convert a verified JWT/API-key payload to CurrentUserInfo."""
+    """Convert a verified JWT/API-key/OA payload to CurrentUserInfo."""
     from lib.db.base import DEFAULT_USER_ID
 
     sub = payload.get("sub", "")
-    return CurrentUserInfo(id=DEFAULT_USER_ID, sub=sub, role="admin")
+    # OA 用户使用真实 user_id，其他认证方式使用默认 user_id
+    user_id = payload.get("user_id", DEFAULT_USER_ID)
+    return CurrentUserInfo(id=user_id, sub=sub, role="admin")
+
+
+# ---------------------------------------------------------------------------
+# OA 认证支持
+# ---------------------------------------------------------------------------
+
+
+def _verify_oa_signature(
+    gw_uid: str,
+    gw_timestamp: str,
+    gw_ext_data: str,
+    gw_seq: str,
+    gw_sign: str,
+) -> None:
+    """验证 OA 签名
+
+    签名算法: SHA256("$uid,$timestamp,$ext_data,$seq,$salt")
+
+    Raises:
+        HTTPException: 签名验证失败时抛出 401
+    """
+    logger.debug(f"[OA] Starting signature verification for uid={gw_uid}, seq={gw_seq}")
+
+    # 1. 时间戳验证（防重放攻击）
+    try:
+        timestamp = int(gw_timestamp)
+    except ValueError:
+        logger.error(f"[OA] Invalid timestamp format: {gw_timestamp}")
+        raise HTTPException(status_code=401, detail="Invalid timestamp format")
+
+    now = time.time()
+    time_diff = abs(now - timestamp)
+    if time_diff > OA_TIMESTAMP_TOLERANCE:
+        logger.error(
+            f"[OA] Timestamp out of range: diff={time_diff}s, tolerance={OA_TIMESTAMP_TOLERANCE}s, "
+            f"now={now}, timestamp={timestamp}"
+        )
+        raise HTTPException(
+            status_code=401,
+            detail=f"Timestamp out of range (tolerance: {OA_TIMESTAMP_TOLERANCE}s)",
+        )
+    logger.debug(f"[OA] Timestamp valid: diff={time_diff}s")
+
+    # 2. 请求ID去重检查（防重放攻击）
+    if gw_seq in _oa_nonce_cache:
+        logger.error(f"[OA] Duplicate request ID: {gw_seq}")
+        raise HTTPException(status_code=401, detail="Duplicate request ID")
+    logger.debug(f"[OA] Request ID unique: {gw_seq}")
+
+    # 3. 签名计算
+    sign_string = f"{gw_uid},{gw_timestamp},{gw_ext_data},{gw_seq},{OA_SIGN_SALT}"
+    expected_sign = hashlib.sha256(sign_string.encode()).hexdigest()
+    logger.debug(
+        f"[OA] Sign string: uid={gw_uid}, timestamp={gw_timestamp}, ext_data={gw_ext_data}, seq={gw_seq}"
+    )
+    logger.debug(f"[OA] Expected sign: {expected_sign}")
+    logger.debug(f"[OA] Received sign: {gw_sign}")
+
+    # 4. 常量时间比较（防时序攻击）
+    if not secrets.compare_digest(gw_sign.lower(), expected_sign.lower()):
+        logger.error(
+            f"[OA] Signature mismatch: expected={expected_sign}, received={gw_sign}"
+        )
+        raise HTTPException(status_code=401, detail="Invalid signature")
+    logger.debug("[OA] Signature valid")
+
+    # 5. 记录请求ID（缓存淘汰策略：LRU）
+    if len(_oa_nonce_cache) >= _OA_NONCE_CACHE_MAX:
+        _oa_nonce_cache.popitem(last=False)
+    _oa_nonce_cache[gw_seq] = time.monotonic() + _OA_NONCE_CACHE_TTL
+    logger.debug(f"[OA] Request ID cached: {gw_seq}")
+
+
+async def _verify_oa_headers(
+    gw_uid: str | None = Header(None, alias="Gw-Uid"),
+    gw_timestamp: str | None = Header(None, alias="Gw-Timestamp"),
+    gw_seq: str | None = Header(None, alias="Gw-Seq"),
+    gw_sign: str | None = Header(None, alias="Gw-Sign"),
+    gw_ext_data: str | None = Header(None, alias="Gw-Ext-Data"),
+) -> dict | None:
+    """检测并验证 OA 请求头，返回 payload 或 None（非 OA 请求）
+
+    Returns:
+        dict: OA 认证 payload {sub: "oa:{uid}", via: "oa", uid: uid, user_id: "oa-{uid}"}
+        None: 不是 OA 请求（缺少必需头或未启用 OA 认证）
+
+    Raises:
+        HTTPException: OA 请求但验证失败
+    """
+    # 调试日志：打印接收到的 OA 头
+    logger.debug(
+        f"[OA] Headers received: uid={gw_uid}, timestamp={gw_timestamp}, seq={gw_seq}, "
+        f"sign={gw_sign[:20] if gw_sign else None}..., ext_data={gw_ext_data}"
+    )
+    logger.debug(f"[OA] OA_AUTH_ENABLED={OA_AUTH_ENABLED}, OA_SIGN_SALT={'***set***' if OA_SIGN_SALT else 'NOT_SET'}")
+
+    # 如果未启用 OA 认证，直接返回 None
+    if not OA_AUTH_ENABLED:
+        logger.debug("[OA] OA authentication is disabled, skipping")
+        return None
+
+    # 检测是否为 OA 请求（必需字段全部存在才认为是 OA 请求）
+    missing_headers = []
+    if not gw_uid:
+        missing_headers.append("Gw-Uid")
+    if not gw_timestamp:
+        missing_headers.append("Gw-Timestamp")
+    if not gw_seq:
+        missing_headers.append("Gw-Seq")
+    if not gw_sign:
+        missing_headers.append("Gw-Sign")
+
+    if missing_headers:
+        logger.debug(f"[OA] Not an OA request, missing headers: {', '.join(missing_headers)}")
+        return None
+
+    logger.info(f"[OA] Detected OA request from uid={gw_uid}")
+
+    # OA 盐值检查（防止配置错误）
+    if not OA_SIGN_SALT:
+        logger.error("[OA] OA_SIGN_SALT not configured but OA auth is enabled")
+        raise HTTPException(status_code=500, detail="OA authentication misconfigured")
+
+    # 执行签名验证
+    try:
+        _verify_oa_signature(
+            gw_uid=gw_uid,
+            gw_timestamp=gw_timestamp,
+            gw_ext_data=gw_ext_data or "",
+            gw_seq=gw_seq,
+            gw_sign=gw_sign,
+        )
+    except HTTPException as e:
+        logger.error(f"[OA] Signature verification failed for uid={gw_uid}: {e.detail}")
+        raise
+
+    # 计算 OA 用户的 user_id
+    user_id = f"oa-{gw_uid}"
+
+    # 自动创建 OA 用户（如果不存在）
+    from lib.db import async_session_factory
+    from lib.db.repositories.user_repository import UserRepository
+
+    async with async_session_factory() as session:
+        async with session.begin():
+            repo = UserRepository(session)
+            user = await repo.get(user_id)
+            if user is None:
+                # 创建新用户
+                await repo.create(
+                    id=user_id,
+                    username=gw_uid,
+                    role="admin",
+                    is_active=True,
+                )
+                logger.info(f"[OA] Auto-created OA user: {user_id}")
+            else:
+                logger.debug(f"[OA] User already exists: {user_id}")
+
+    logger.info(f"[OA] Authentication successful for uid={gw_uid}, user_id={user_id}")
+
+    # 返回 payload（包含 user_id）
+    return {
+        "sub": f"oa:{gw_uid}",
+        "via": "oa",
+        "uid": gw_uid,
+        "user_id": user_id,
+    }
 
 
 async def get_current_user(
-    token: Annotated[str, Depends(oauth2_scheme)],
+    token: Annotated[str | None, Depends(oauth2_scheme_optional)] = None,
+    oa_payload: Annotated[dict | None, Depends(_verify_oa_headers)] = None,
 ) -> CurrentUserInfo:
-    """标准认证依赖 — 支持 JWT 和 API Key Bearer token。"""
+    """标准认证依赖 — 支持 OA、JWT 和 API Key Bearer token。"""
+    # OA 认证优先级最高
+    if oa_payload is not None:
+        logger.debug(f"[Auth] Using OA authentication: {oa_payload.get('sub')}")
+        return _payload_to_user(oa_payload)
+
+    # OA 不存在时，检查 Bearer token
+    if not token:
+        logger.debug("[Auth] No OA payload and no Bearer token, authentication failed")
+        raise HTTPException(
+            status_code=401,
+            detail="Not authenticated",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    logger.debug(f"[Auth] OA payload is None, trying JWT/API Key with token: {token[:20]}...")
     payload = await _verify_and_get_payload_async(token)
+    logger.debug(f"[Auth] JWT/API Key authentication successful: {payload.get('sub')}")
     return _payload_to_user(payload)
 
 
 async def get_current_user_flexible(
     token: Annotated[str | None, Depends(oauth2_scheme_optional)] = None,
     query_token: str | None = Query(None, alias="token"),
+    oa_payload: Annotated[dict | None, Depends(_verify_oa_headers)] = None,
 ) -> CurrentUserInfo:
-    """SSE 认证依赖 — 同时支持 Authorization header 和 ?token= query param。"""
+    """SSE 认证依赖 — 同时支持 OA、Authorization header 和 ?token= query param。"""
+    # OA 认证优先级最高
+    if oa_payload is not None:
+        return _payload_to_user(oa_payload)
+
     raw = token or query_token
     if not raw:
         raise HTTPException(

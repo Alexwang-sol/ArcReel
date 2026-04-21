@@ -1,25 +1,25 @@
 # ============================================================
 # Stage 1: 构建前端
 # ============================================================
-FROM node:22-slim AS frontend-builder
+FROM harbor-yctest.huya.info/library/node:22.14.0-ubuntu24.04 AS frontend-builder
 
-WORKDIR /build/frontend
+WORKDIR /build
 
-# 安装 pnpm
+# 安装 pnpm（独立层，永久缓存）
 RUN corepack enable && corepack prepare pnpm@latest --activate
 
 # 先复制依赖文件，利用缓存
-COPY frontend/package.json frontend/pnpm-lock.yaml ./
-RUN pnpm install --frozen-lockfile
+COPY frontend/package.json frontend/pnpm-lock.yaml frontend/
+RUN cd frontend && pnpm install --frozen-lockfile
 
 # 复制前端源码并构建
-COPY frontend/ ./
-RUN pnpm build
+COPY frontend/ frontend/
+RUN cd frontend && pnpm build
 
 # ============================================================
 # Stage 2: 生产镜像
 # ============================================================
-FROM python:3.12-slim AS production
+FROM harbor-yctest.huya.info/library/python:3.12.5-ubuntu24.04 AS production
 
 # 安装系统依赖
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -52,7 +52,7 @@ COPY public/ public/
 COPY --from=frontend-builder /build/frontend/dist/ frontend/dist/
 
 # 创建运行时目录
-RUN mkdir -p projects vertex_keys
+RUN mkdir -p projects vertex_keys /data/logs
 
 # 暴露端口
 EXPOSE 1241
@@ -61,5 +61,5 @@ EXPOSE 1241
 HEALTHCHECK --interval=30s --timeout=5s --retries=3 \
     CMD curl -f http://localhost:1241/health || exit 1
 
-# 启动命令
-CMD ["uv", "run", "uvicorn", "server.app:app", "--host", "0.0.0.0", "--port", "1241"]
+# 启动命令 - 将日志输出到 /data/logs/app.log 并同时显示在 stdout
+CMD ["sh", "-c", "uv run uvicorn server.app:app --host 0.0.0.0 --port 1241 --log-level debug 2>&1 | tee -a /data/logs/app.log"]

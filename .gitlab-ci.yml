@@ -41,6 +41,7 @@ build:
   stage: build
   only:
     - master
+    - feature/rent
   script:
     - IMAGE_NAME=${harbortesthost}/harbor_arcreel/arcreel-server:${timetag}
     # - PRO_IMAGE_NAME=${harborhost}/harbor_clawmanager/clawreef-server:${timetag}

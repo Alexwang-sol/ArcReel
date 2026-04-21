@@ -12,7 +12,7 @@ import "./css/styles.css";
 import "./css/app.css";
 import "./css/studio.css";
 
-// 从 localStorage 恢复登录状态
+// 从 localStorage 恢复登录状态 / 检测 OA 认证
 useAuthStore.getState().initialize();
 
 // ---------------------------------------------------------------------------

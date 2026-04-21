@@ -244,10 +244,11 @@ function handleUnauthorized(response: Response): void {
   throw new Error("认证已过期，请重新登录");
 }
 
-/** 为 fetch options 注入 Authorization header */
+/** 为 fetch options 注入 Authorization header（OA 认证时不注入） */
 function withAuth(options: RequestInit = {}): RequestInit {
   const token = getToken();
   const headers = new Headers(options.headers);
+  // OA 认证时不添加 Bearer token，让网关的 Gw-* 请求头生效
   if (token) {
     headers.set("Authorization", `Bearer ${token}`);
   }
@@ -256,9 +257,10 @@ function withAuth(options: RequestInit = {}): RequestInit {
   return { ...options, headers };
 }
 
-/** 为 URL 追加 token query param（用于 EventSource） */
+/** 为 URL 追加 token query param（用于 EventSource，OA 认证时不追加） */
 function withAuthQuery(url: string): string {
   const token = getToken();
+  // OA 认证时不添加 token query，让网关的 Gw-* 请求头生效
   if (!token) return url;
   const sep = url.includes("?") ? "&" : "?";
   return `${url}${sep}token=${encodeURIComponent(token)}`;
