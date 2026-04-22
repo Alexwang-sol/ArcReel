@@ -35,6 +35,10 @@ try:
         from claude_agent_sdk import tag_session
     except ImportError:
         tag_session = None
+    try:
+        from claude_agent_sdk._internal.transport.api import ApiTransport
+    except ImportError:
+        ApiTransport = None
 
     SDK_AVAILABLE = True
 except ImportError:
@@ -44,6 +48,7 @@ except ImportError:
     PermissionResultAllow = None
     PermissionResultDeny = None
     tag_session = None
+    ApiTransport = None
     SDK_AVAILABLE = False
 
 try:
@@ -999,7 +1004,10 @@ class SessionManager:
         )
 
         actor = SessionActor(
-            client_factory=lambda: ClaudeSDKClient(options=options),
+            client_factory=lambda: ClaudeSDKClient(
+                options=options,
+                transport=ApiTransport() if ApiTransport else None,
+            ),
             on_message=self._make_actor_message_callback(managed_ref),
         )
 
@@ -1201,7 +1209,10 @@ class SessionManager:
             )
 
             actor = SessionActor(
-                client_factory=lambda: ClaudeSDKClient(options=options),
+                client_factory=lambda: ClaudeSDKClient(
+                    options=options,
+                    transport=ApiTransport() if ApiTransport else None,
+                ),
                 on_message=self._make_actor_message_callback(managed_ref),
             )
 
