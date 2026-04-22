@@ -137,11 +137,13 @@ class ArkVideoBackend:
             "model": self._model,
             "content": content,
             "ratio": request.aspect_ratio,
-            "duration": request.duration_seconds,
             "resolution": request.resolution,
             "generate_audio": request.generate_audio,
             "watermark": False,
         }
+        # r2v 模式（reference_images 存在时）不接受 duration 参数
+        if not request.reference_images:
+            create_params["duration"] = request.duration_seconds
         # seedance-2.0 等模型不接受 service_tier，仅在声明 FLEX_TIER 能力时传入
         if VideoCapability.FLEX_TIER in self._capabilities:
             create_params["service_tier"] = request.service_tier
