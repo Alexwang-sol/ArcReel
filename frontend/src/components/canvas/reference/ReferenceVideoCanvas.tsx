@@ -86,9 +86,11 @@ export function ReferenceVideoCanvas({ projectName, episode, episodeTitle }: Ref
     ),
   );
 
+  // Load units initially and reload when asset fingerprints change (SSE events)
+  const assetFingerprints = useProjectsStore((s) => s.assetFingerprints);
   useEffect(() => {
     void loadUnits(projectName, episode);
-  }, [loadUnits, projectName, episode]);
+  }, [loadUnits, projectName, episode, assetFingerprints]);
 
   const selected = useMemo(
     () => units.find((u) => u.unit_id === selectedUnitId) ?? null,
