@@ -71,6 +71,8 @@ class AssistantService:
         async with self._startup_lock:
             if self._startup_done:
                 return
+            # Load Anthropic config from DB before any session starts
+            await self.session_manager.refresh_config()
             await self._interrupt_stale_running_sessions()
             self._startup_done = True
 

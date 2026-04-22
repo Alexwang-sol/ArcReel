@@ -20,7 +20,6 @@ from lib.config.repository import mask_secret
 from lib.config.resolver import ConfigResolver
 from lib.config.service import (
     ConfigService,
-    sync_anthropic_env,
 )
 from lib.db import get_async_session
 from lib.i18n import Translator
@@ -232,9 +231,10 @@ async def patch_system_config(
 
     await session.commit()
 
-    # Sync Anthropic settings to env vars so Claude Agent SDK picks them up
-    all_settings = await svc.get_all_settings()
-    sync_anthropic_env(all_settings)
+    # Refresh Anthropic config in SessionManager cache
+    from server.routers.assistant import assistant_service
+
+    await assistant_service.session_manager.refresh_config()
 
     # Return updated config
     return await get_system_config(_user=_user, svc=svc)

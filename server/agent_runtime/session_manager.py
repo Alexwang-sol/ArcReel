@@ -347,6 +347,7 @@ class SessionManager:
         self._disconnecting: set[str] = set()
         self._session_actor_shutdown_timeout: float = 15.0  # total budget for send_disconnect + cancel fallback
         self._connect_locks: dict[str, asyncio.Lock] = {}
+        self._anthropic_env: dict[str, str] = {}  # Cache for Anthropic config
         self._load_config()
 
     def _load_config(self) -> None:
@@ -354,23 +355,40 @@ class SessionManager:
         max_turns_env = os.environ.get("ASSISTANT_MAX_TURNS", "").strip()
         self.max_turns = int(max_turns_env) if max_turns_env else None
 
+        # Load Anthropic config from os.environ as fallback
+        from lib.config.service import _ANTHROPIC_ENV_MAP
+
+        for env_key in _ANTHROPIC_ENV_MAP.values():
+            if value := os.environ.get(env_key):
+                self._anthropic_env[env_key] = value
+
     async def refresh_config(self) -> None:
         """Reload configuration from ConfigService (DB), falling back to env."""
         try:
-            from lib.config.service import ConfigService
+            from lib.config.service import ConfigService, _ANTHROPIC_ENV_MAP
             from lib.db import async_session_factory
 
             async with async_session_factory() as session:
                 svc = ConfigService(session)
+
+                # Reload max_turns
                 raw = await svc.get_setting("assistant_max_turns", "")
                 raw = raw.strip()
-                if raw:
-                    self.max_turns = int(raw)
-                    return
-        except Exception:
-            logger.warning("从 DB 加载 assistant 配置失败，回退到环境变量", exc_info=True)
-        # Fallback to env var
-        self._load_config()
+                self.max_turns = int(raw) if raw else None
+
+                # Reload Anthropic config: prioritize DB, fallback to os.environ
+                settings = await svc.get_all_settings()
+                new_anthropic_env: dict[str, str] = {}
+                for db_key, env_key in _ANTHROPIC_ENV_MAP.items():
+                    db_value = settings.get(db_key, "").strip()
+                    if db_value:
+                        new_anthropic_env[env_key] = db_value
+                    elif env_value := os.environ.get(env_key):
+                        new_anthropic_env[env_key] = env_value
+                self._anthropic_env = new_anthropic_env
+
+        except Exception as exc:
+            logger.warning("refresh_config failed, keeping existing config: %s", exc)
 
     _PERSONA_PROMPT = """\
 ## 身份
@@ -544,6 +562,7 @@ class SessionManager:
             resume=resume_id,
             can_use_tool=can_use_tool,
             hooks=hooks,
+            env=self._anthropic_env,  # Use cached config from DB/env
         )
 
     @staticmethod
