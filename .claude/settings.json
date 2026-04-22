@@ -91,7 +91,8 @@
       "Bash(python test_storyboard_selection_bug.py)",
       "Bash(python test_full_logic.py)",
       "Bash(python -m lib.generation_worker --help)",
-      "Bash(find server:*)"
+      "Bash(find server:*)",
+      "Read(//app/agent_runtime_profile/**)"
     ]
   },
   "hooks": {

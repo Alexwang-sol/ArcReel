@@ -216,13 +216,22 @@ class AssistantService:
             self._snapshot_cache.pop(session_id, None)
             # Build prompt
             text, sdk_prompt, echo_blocks = self._prepare_prompt(content, images)
+
+            # 记录原始 session_id，检测降级后的 ID 变化
+            original_session_id = session_id
             if sdk_prompt is not None:
-                await self.session_manager.send_message(
+                managed = await self.session_manager.send_message_and_get_managed(
                     session_id, sdk_prompt, echo_text=text, echo_content=echo_blocks, meta=meta
                 )
             else:
-                await self.session_manager.send_message(session_id, text, meta=meta)
-            return {"status": "accepted", "session_id": session_id}
+                managed = await self.session_manager.send_message_and_get_managed(session_id, text, meta=meta)
+
+            # 检查 session_id 是否因降级而改变
+            actual_session_id = managed.session_id if managed else original_session_id
+            if actual_session_id != original_session_id:
+                logger.info("会话已降级，返回新 session_id: old=%s, new=%s", original_session_id, actual_session_id)
+
+            return {"status": "accepted", "session_id": actual_session_id}
         else:
             # New session
             text, sdk_prompt, echo_blocks = self._prepare_prompt(content, images)

@@ -35,10 +35,6 @@ try:
         from claude_agent_sdk import tag_session
     except ImportError:
         tag_session = None
-    try:
-        from claude_agent_sdk._internal.transport.api import ApiTransport
-    except ImportError:
-        ApiTransport = None
 
     SDK_AVAILABLE = True
 except ImportError:
@@ -48,7 +44,6 @@ except ImportError:
     PermissionResultAllow = None
     PermissionResultDeny = None
     tag_session = None
-    ApiTransport = None
     SDK_AVAILABLE = False
 
 try:
@@ -1004,10 +999,7 @@ class SessionManager:
         )
 
         actor = SessionActor(
-            client_factory=lambda: ClaudeSDKClient(
-                options=options,
-                transport=ApiTransport() if ApiTransport else None,
-            ),
+            client_factory=lambda: ClaudeSDKClient(options=options),
             on_message=self._make_actor_message_callback(managed_ref),
         )
 
@@ -1202,17 +1194,16 @@ class SessionManager:
 
             await self._ensure_capacity()
             managed_ref: list[ManagedSession | None] = [None]
+
+            # 尝试恢复会话；如果 SDK 找不到会话文件（容器内外路径不一致），降级为新会话
             options = self._build_options(
                 meta.project_name,
-                meta.id,  # SessionMeta.id 就是 sdk_session_id
+                meta.id,  # 先尝试 resume
                 can_use_tool=await self._build_can_use_tool_callback(session_id, managed_ref),
             )
 
             actor = SessionActor(
-                client_factory=lambda: ClaudeSDKClient(
-                    options=options,
-                    transport=ApiTransport() if ApiTransport else None,
-                ),
+                client_factory=lambda: ClaudeSDKClient(options=options),
                 on_message=self._make_actor_message_callback(managed_ref),
             )
 
@@ -1233,10 +1224,95 @@ class SessionManager:
 
             try:
                 await actor.start()
-            except Exception:
-                logger.exception("恢复会话 actor 启动失败 session_id=%s", session_id)
-                self.sessions.pop(session_id, None)
-                raise
+            except Exception as exc:
+                # 捕获 ProcessError（SDK 会话恢复失败，通常是容器重启后 ~/.claude 被清空）
+                # 直接降级为新会话，不判断具体错误消息
+                from claude_agent_sdk._errors import ProcessError
+
+                if isinstance(exc, ProcessError):
+                    logger.warning(
+                        "SDK 找不到会话文件（容器重启后 ~/.claude 被清空），降级为新会话: session_id=%s, project=%s, error=%s",
+                        session_id,
+                        meta.project_name,
+                        str(exc)[:200],
+                    )
+                    # 清理失败的 session 和 actor
+                    self.sessions.pop(session_id, None)
+                    await actor.cancel_and_wait()
+
+                    # 重置 sdk_id 状态，让 _on_sdk_session_id_received 可以创建新的数据库记录
+                    managed.resolved_sdk_id = None
+                    managed.sdk_id_event.clear()
+
+                    # 重建 options，不传 resume 参数（创建新会话）
+                    options_new = self._build_options(
+                        meta.project_name,
+                        None,  # 不 resume
+                        can_use_tool=await self._build_can_use_tool_callback(session_id, managed_ref),
+                    )
+                    actor = SessionActor(
+                        client_factory=lambda: ClaudeSDKClient(options=options_new),
+                        on_message=self._make_actor_message_callback(managed_ref),
+                    )
+                    managed.actor = actor  # 更新 managed 的 actor 引用
+
+                    # 使用临时 ID 作为过渡，等待新的 sdk_session_id
+                    temp_id = uuid4().hex
+                    old_session_id = managed.session_id
+                    managed.session_id = temp_id
+                    self.sessions[temp_id] = managed
+
+                    # 重新启动 actor
+                    await actor.start()
+                    logger.info("已降级为新会话，等待新 sdk_session_id: old=%s, temp=%s", old_session_id, temp_id)
+
+                    # 启动 inbox 处理器以接收新 actor 的消息
+                    actor.add_done_callback(self._make_actor_done_callback(managed))
+                    managed._process_task = asyncio.create_task(
+                        self._process_inbox(managed),
+                        name=f"inbox-{temp_id}",
+                    )
+
+                    # 等待新的 sdk_session_id（_process_inbox 会捕获并创建数据库记录）
+                    try:
+                        await asyncio.wait_for(managed.sdk_id_event.wait(), timeout=self._SDK_ID_TIMEOUT)
+                    except asyncio.TimeoutError:
+                        logger.error("降级为新会话后等待 sdk_session_id 超时: temp_id=%s", temp_id)
+                        self.sessions.pop(temp_id, None)
+                        raise TimeoutError("SDK 会话创建超时")
+
+                    new_sdk_id = managed.resolved_sdk_id
+                    if not new_sdk_id:
+                        logger.error("降级为新会话后未获得 sdk_session_id: temp_id=%s", temp_id)
+                        self.sessions.pop(temp_id, None)
+                        raise RuntimeError("降级会话失败：未获得新 sdk_session_id")
+
+                    # 更新数据库：删除旧记录，新记录已由 _on_sdk_session_id_received 创建
+                    try:
+                        await self.meta_store.delete(old_session_id)
+                    except Exception:
+                        logger.warning("删除旧会话记录失败: session_id=%s", old_session_id, exc_info=True)
+
+                    # 替换字典中的 key：从 temp_id 换到真实 sdk_id
+                    self.sessions.pop(temp_id, None)
+                    managed.session_id = new_sdk_id
+                    self.sessions[new_sdk_id] = managed
+
+                    logger.info("降级完成，新 sdk_session_id=%s", new_sdk_id)
+
+                    # 将新 session_id 返回给调用方（但 get_or_connect 的签名不支持返回新 ID）
+                    # 调用方需要检查 managed.session_id 是否变化
+                else:
+                    # 其他错误直接抛出
+                    logger.exception("恢复会话 actor 启动失败 session_id=%s", session_id)
+                    logger.error(
+                        "会话恢复失败详情: session_id=%s, project=%s, error=%s",
+                        session_id,
+                        meta.project_name,
+                        str(exc)[:200],
+                    )
+                    self.sessions.pop(session_id, None)
+                    raise
 
             # done_callback BEFORE processor spawn (avoids race where actor
             # completes before the callback attaches and the None sentinel
@@ -1259,6 +1335,18 @@ class SessionManager:
         meta: Optional["SessionMeta"] = None,
     ) -> None:
         """Send a message via the session actor."""
+        await self.send_message_and_get_managed(session_id, prompt, echo_text=echo_text, echo_content=echo_content, meta=meta)
+
+    async def send_message_and_get_managed(
+        self,
+        session_id: str,
+        prompt: str | AsyncIterable[dict],
+        *,
+        echo_text: str | None = None,
+        echo_content: list[dict[str, Any]] | None = None,
+        meta: Optional["SessionMeta"] = None,
+    ) -> "ManagedSession":
+        """Send a message via the session actor and return the managed session (may have new ID after downgrade)."""
         managed = await self.get_or_connect(session_id, meta=meta)
         managed.last_activity = time.monotonic()
         # 取消待执行的 cleanup（会话恢复活跃）
@@ -1286,21 +1374,26 @@ class SessionManager:
                 managed.pending_user_echoes.pop(0)
         managed.add_message(self._build_user_echo_message(display_text, echo_content))
 
+        # 获取实际的 session_id（可能因降级而改变）
+        actual_session_id = managed.session_id
+
         # Persist status asynchronously — don't block the echo broadcast
-        await self.meta_store.update_status(session_id, "running")
+        await self.meta_store.update_status(actual_session_id, "running")
 
         # Send the query via the actor. send_query flips status to error on
         # cmd.error and re-raises; we ensure meta store reflects that too.
         try:
-            await managed.send_query(prompt, sdk_session_id=session_id)
+            await managed.send_query(prompt, sdk_session_id=actual_session_id)
         except Exception:
             logger.exception("会话消息处理失败")
             managed.pending_user_echoes.clear()
             try:
-                await self.meta_store.update_status(session_id, "error")
+                await self.meta_store.update_status(actual_session_id, "error")
             except Exception:
-                logger.exception("持久化 error 状态失败 session_id=%s", session_id)
+                logger.exception("持久化 error 状态失败 session_id=%s", actual_session_id)
             raise
+
+        return managed
 
     async def interrupt_session(self, session_id: str) -> SessionStatus:
         """Interrupt a running session via the actor."""

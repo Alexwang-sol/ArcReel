@@ -166,15 +166,33 @@ export function useAssistantSession(projectName: string | null) {
       if (optText) {
         const latestUserTurn = findLatestUserTurn(snapshotTurns);
         if (!latestUserTurn || extractTurnText(latestUserTurn) !== optText) {
+          // 文本不匹配或 snapshot 中没有 user turn，保留 optimistic
           shouldPreserveOptimistic = true;
         } else {
-          const latestUserTs = parseTurnTimestamp(latestUserTurn);
-          const optimisticTs = parseTurnTimestamp(lastTurn);
-          shouldPreserveOptimistic = Boolean(
-            latestUserTs !== null &&
-            optimisticTs !== null &&
-            latestUserTs < optimisticTs,
-          );
+          // 文本匹配，但需要检查是否是同一条消息
+          // 如果 snapshot 中最新 user turn 的 UUID 以 "optimistic-" 开头，
+          // 说明后端还未确认，保留 optimistic
+          // 否则，如果 UUID 不同但文本相同，说明是不同轮次，保留 optimistic
+          const snapshotUuid = latestUserTurn.uuid || "";
+          const optimisticUuid = lastTurn.uuid || "";
+
+          // 如果 snapshot 的 UUID 也是 optimistic 格式，说明后端还没确认，保留
+          if (snapshotUuid.startsWith(OPTIMISTIC_PREFIX)) {
+            shouldPreserveOptimistic = true;
+          } else {
+            // 后端已确认：如果 UUID 不同但文本相同，需要区分是同一消息还是新轮次
+            // 使用启发式规则：optimistic 时间戳更新（说明是刚发送的），则保留
+            const optTimestamp = parseTurnTimestamp(lastTurn);
+            const snapshotTimestamp = parseTurnTimestamp(latestUserTurn);
+
+            // 如果无法解析时间戳，保守起见删除 optimistic（假设是重复）
+            if (optTimestamp === null || snapshotTimestamp === null) {
+              shouldPreserveOptimistic = false;
+            } else {
+              // 如果 optimistic 时间戳比 snapshot 新 5 秒以上，保留（新轮次）
+              shouldPreserveOptimistic = optTimestamp - snapshotTimestamp > 5000;
+            }
+          }
         }
       }
     }
@@ -470,6 +488,18 @@ export function useAssistantSession(projectName: string | null) {
           store.getState().setSessions([newSession, ...store.getState().sessions]);
           store.getState().setIsDraftSession(false);
           saveLastSessionId(projectName!, returnedSessionId);
+          sessionId = returnedSessionId;
+        } else if (returnedSessionId !== sessionId) {
+          // 会话降级：后端返回了新的 session_id，更新前端状态
+          store.getState().setCurrentSessionId(returnedSessionId);
+          saveLastSessionId(projectName!, returnedSessionId);
+          // 更新 sessions 列表中的旧 session id（如果存在）
+          const sessions = store.getState().sessions;
+          const index = sessions.findIndex(s => s.id === sessionId);
+          if (index !== -1) {
+            sessions[index] = { ...sessions[index], id: returnedSessionId };
+            store.getState().setSessions([...sessions]);
+          }
           sessionId = returnedSessionId;
         }
 
